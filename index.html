@@ -194,8 +194,26 @@ function simplify(mat) {
 
 // ---------- Load the room and play every animation on a loop
 let mixer = null;
+let dragonHead = null;
+
+// ---------- Moment of wonder: the baby dragon gently turns its head to look at Leorah
+const _cam = new THREE.Vector3(), _local = new THREE.Vector3();
+const _target = new THREE.Quaternion(), _euler = new THREE.Euler(0, 0, 0, 'YXZ');
+function dragonLooksAtLeorah(dt) {
+  if (!dragonHead || !dragonHead.parent) return;
+  const viewer = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  viewer.getWorldPosition(_cam);
+  _local.copy(_cam); dragonHead.parent.worldToLocal(_local); _local.sub(dragonHead.position);
+  let yaw = Math.atan2(_local.x, _local.z);                       // the head faces +Z
+  let pitch = -Math.atan2(_local.y, Math.hypot(_local.x, _local.z));
+  const inView = Math.abs(yaw) < 1.4;                             // only when she is in front of it
+  yaw = inView ? THREE.MathUtils.clamp(yaw, -0.75, 0.75) : 0;
+  pitch = inView ? THREE.MathUtils.clamp(pitch, -0.45, 0.25) : 0;
+  _euler.set(pitch, yaw, 0); _target.setFromEuler(_euler);
+  dragonHead.quaternion.slerp(_target, 1 - Math.exp(-dt * 1.2));  // slow, gentle turn
+}
 const cache = new Map();
-const ROOM_VERSION = 5;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 6;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
@@ -205,6 +223,7 @@ new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
     }
   });
   scene.add(gltf.scene);
+  dragonHead = gltf.scene.getObjectByName('Dragon_HeadLook') || null;
   if (gltf.animations.length) {
     mixer = new THREE.AnimationMixer(gltf.scene);
     for (const clip of gltf.animations) mixer.clipAction(clip).setLoop(THREE.LoopRepeat).play();
@@ -221,6 +240,7 @@ renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (mixer) mixer.update(dt);
   water.time.value += dt;
+  dragonLooksAtLeorah(dt);
   if (!renderer.xr.isPresenting) controls.update();
   renderer.render(scene, camera);
 });
