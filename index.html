@@ -202,6 +202,51 @@ function simplify(mat) {
 let mixer = null;
 let dragonHead = null;
 
+// ---------- Moment of wonder: when Leorah stands still, the koi slowly gather and circle under her feet
+const koi = [];
+const visit = { still: 0, target: 0, w: 0, t: 0, gather: new THREE.Vector3(), prev: new THREE.Vector3(), hasPrev: false };
+const _feet = new THREE.Vector3(), _pq = new THREE.Quaternion(), _lm = new THREE.Matrix4();
+const _zero = new THREE.Vector3(0, 0, 0), _up = new THREE.Vector3(0, 1, 0);
+function onPearlIsland(x, z) { return x < 0.4 && z < -1.7; }   // the solid floor under the bed and tree
+function setupKoi(root) {
+  for (let i = 1; i <= 6; i++) {
+    const obj = root.getObjectByName('Aqua_Koi_0' + i);
+    if (!obj) continue;
+    koi.push({ obj, homePos: obj.position.clone(), homeQuat: obj.quaternion.clone(),
+               wp: new THREE.Vector3(), wq: new THREE.Quaternion(), vp: new THREE.Vector3(), vq: new THREE.Quaternion(),
+               tan: new THREE.Vector3(), phase: i * 1.05, dir: i % 2 ? 1 : -1, radius: 0.24 + 0.055 * i });
+  }
+}
+function koiVisitLeorah(dt) {
+  if (!koi.length) return;
+  const viewer = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  viewer.getWorldPosition(_feet); _feet.y = 0;
+  if (visit.hasPrev) visit.still = (_feet.distanceTo(visit.prev) / Math.max(dt, 1e-3) < 0.12) ? visit.still + dt : 0;
+  visit.prev.copy(_feet); visit.hasPrev = true;
+  const onGlass = Math.abs(_feet.x) < 1.95 && _feet.z > -2.75 && _feet.z < 1.75 && !onPearlIsland(_feet.x, _feet.z);
+  if (!visit.target && visit.still > 2.0 && onGlass) { visit.target = 1; visit.gather.copy(_feet); }
+  if (visit.target && (_feet.distanceTo(visit.gather) > 0.4 || !onGlass)) visit.target = 0;
+  const rate = visit.target ? 0.22 : 0.3;                       // slow and gentle, never rushing at her
+  visit.w += Math.sign(visit.target - visit.w) * Math.min(Math.abs(visit.target - visit.w), rate * dt);
+  visit.t += dt;
+  const e = visit.w * visit.w * (3 - 2 * visit.w);
+  for (let i = 0; i < koi.length; i++) {
+    const k = koi[i];
+    k.obj.position.copy(k.homePos); k.obj.quaternion.copy(k.homeQuat);   // normal swimming path
+    if (e < 0.0001) continue;
+    k.obj.parent.updateWorldMatrix(true, false); k.obj.updateMatrixWorld(true);
+    k.obj.getWorldPosition(k.wp); k.obj.getWorldQuaternion(k.wq);
+    const ang = k.phase + visit.t * 0.3 * k.dir;                  // circling slowly around her feet
+    k.vp.set(visit.gather.x + Math.cos(ang) * k.radius, -0.1 - 0.035 * (i % 3), visit.gather.z + Math.sin(ang) * k.radius);
+    k.tan.set(-Math.sin(ang) * k.dir, 0, Math.cos(ang) * k.dir);
+    _lm.lookAt(_zero, k.tan, _up); k.vq.setFromRotationMatrix(_lm);  // the fish's nose (-Z) follows the circle
+    k.wp.lerp(k.vp, e); k.wq.slerp(k.vq, e);
+    k.obj.parent.worldToLocal(k.wp); k.obj.position.copy(k.wp);
+    k.obj.parent.getWorldQuaternion(_pq); k.obj.quaternion.copy(_pq.invert().multiply(k.wq));
+  }
+}
+window.visit = visit;
+
 // ---------- Moment of wonder: the baby dragon gently turns its head to look at Leorah
 const _cam = new THREE.Vector3(), _local = new THREE.Vector3();
 const _target = new THREE.Quaternion(), _euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -219,7 +264,7 @@ function dragonLooksAtLeorah(dt) {
   dragonHead.quaternion.slerp(_target, 1 - Math.exp(-dt * 1.2));  // slow, gentle turn
 }
 const cache = new Map();
-const ROOM_VERSION = 10;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 11;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
@@ -230,6 +275,7 @@ new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   });
   scene.add(gltf.scene);
   dragonHead = gltf.scene.getObjectByName('Dragon_HeadLook') || null;
+  setupKoi(gltf.scene);
   if (gltf.animations.length) {
     mixer = new THREE.AnimationMixer(gltf.scene);
     for (const clip of gltf.animations) mixer.clipAction(clip).setLoop(THREE.LoopRepeat).play();
@@ -247,6 +293,7 @@ renderer.setAnimationLoop(() => {
   if (mixer) mixer.update(dt);
   water.time.value += dt;
   dragonLooksAtLeorah(dt);
+  koiVisitLeorah(dt);
   if (!renderer.xr.isPresenting) controls.update();
   renderer.render(scene, camera);
 });
