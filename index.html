@@ -58,7 +58,7 @@ scene.add(treeGlow);
 const nameGlow = new THREE.PointLight(0xff9fd6, 1.2, 2.5, 2);
 nameGlow.position.set(0.75, 1.5, -1.9);   // in front of the floating name
 scene.add(nameGlow);
-const aquaGlow = new THREE.PointLight(0x9fdcff, 2.0, 4.5, 1.5);
+const aquaGlow = new THREE.PointLight(0x7fc4ff, 0.7, 4.5, 1.5);
 aquaGlow.position.set(0.0, -0.12, -0.5);  // soft blue light inside the aquarium under the glass floor
 scene.add(aquaGlow);
 
@@ -73,6 +73,9 @@ const handMade = {
   MAT_Bed_CloudWhite:       { color: [0.96, 0.92, 0.96], rough: 0.95 },
   MAT_Floor_LavenderCarpet: { color: [0.51, 0.40, 0.75], rough: 1.0 },
   MAT_Rug_CottonCandy:      { color: [0.97, 0.43, 0.71], rough: 1.0 },
+  MAT_Aqua_SandGlow:        { color: [0.62, 0.52, 0.66], rough: 1.0, glow: 0.12 },
+  MAT_Aqua_TankWall:        { color: [0.22, 0.38, 0.66], rough: 1.0, glow: 0.15 },
+  MAT_Floor_GlassFrosted:   { color: [0.55, 0.72, 1.00], rough: 0.1 },
 };
 
 // Replace heavy materials (sheen, clearcoat) with light ones the Quest draws easily
@@ -106,7 +109,8 @@ function simplify(mat) {
 // ---------- Load the room and play every animation on a loop
 let mixer = null;
 const cache = new Map();
-new GLTFLoader().load('leorah_room.glb', (gltf) => {
+const ROOM_VERSION = 4;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
       const swap = (mat) => { if (!cache.has(mat)) cache.set(mat, simplify(mat)); return cache.get(mat); };
