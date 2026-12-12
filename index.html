@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leorah's Magic Room</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #2a1638; overflow: hidden; font-family: system-ui, sans-serif; }
+  #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+             color: #ffd6ec; font-size: 28px; letter-spacing: 0.5px; pointer-events: none; }
+  #hint { position: fixed; left: 16px; bottom: 16px; color: #e9cdf5; font-size: 14px; opacity: 0.8; }
+</style>
+<script type="importmap">
+{ "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="loading">Opening Leorah's magic room…</div>
+<div id="hint">On the computer: drag to look around. In the Quest: press "Enter VR".</div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+// ---------- Renderer (tuned for the Quest 2)
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+renderer.xr.setFoveation(1);
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a1638);
+
+// Desktop preview camera at Leorah's eye height (1.1 m)
+const camera = new THREE.PerspectiveCamera(70, window.innerWidth / window.innerHeight, 0.05, 50);
+camera.position.set(0, 1.1, 1.4);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, 1.2, -1.0);
+controls.enableDamping = true;
+controls.update();
+
+// ---------- Soft, cheap lighting (real baked lighting comes later)
+scene.add(new THREE.HemisphereLight(0xffd9ee, 0x6a4a9a, 1.6));
+const treeGlow = new THREE.PointLight(0xffc48a, 2.2, 3.5, 2);
+treeGlow.position.set(-1.0, 1.9, -2.0);   // under the tree canopy
+scene.add(treeGlow);
+const nameGlow = new THREE.PointLight(0xff9fd6, 1.2, 2.5, 2);
+nameGlow.position.set(0.75, 1.5, -1.9);   // in front of the floating name
+scene.add(nameGlow);
+
+// Colours for surfaces whose textures are hand-made in Blender (not exported yet)
+const handMade = {
+  MAT_Bark_Rosewood:        { color: [0.40, 0.23, 0.29], rough: 0.9 },
+  MAT_Blossom_Pink:         { color: [1.00, 0.48, 0.73], rough: 0.9, glow: 0.10 },
+  MAT_Blossom_Lilac:        { color: [0.67, 0.50, 1.00], rough: 0.9, glow: 0.10 },
+  MAT_Blossom_PearlWhite:   { color: [0.99, 0.91, 0.97], rough: 0.9, glow: 0.10 },
+  MAT_Bed_DuvetLilac:       { color: [0.53, 0.34, 0.90], rough: 0.95 },
+  MAT_Bed_PillowPink:       { color: [0.97, 0.40, 0.67], rough: 0.95 },
+  MAT_Bed_CloudWhite:       { color: [0.96, 0.92, 0.96], rough: 0.95 },
+  MAT_Floor_LavenderCarpet: { color: [0.51, 0.40, 0.75], rough: 1.0 },
+  MAT_Rug_CottonCandy:      { color: [0.97, 0.43, 0.71], rough: 1.0 },
+};
+
+// Replace heavy materials (sheen, clearcoat) with light ones the Quest draws easily
+function simplify(mat) {
+  const m = new THREE.MeshStandardMaterial({
+    color: mat.color ? mat.color.clone() : new THREE.Color(1, 1, 1),
+    roughness: mat.roughness ?? 0.8,
+    metalness: mat.metalness ?? 0.0,
+    emissive: mat.emissive ? mat.emissive.clone() : new THREE.Color(0, 0, 0),
+    emissiveIntensity: mat.emissiveIntensity ?? 1.0,
+    side: mat.side,
+  });
+  m.name = mat.name;
+  const h = handMade[mat.name];
+  if (h) {
+    m.color.setRGB(...h.color);
+    m.roughness = h.rough;
+    if (h.glow) { m.emissive.setRGB(...h.color); m.emissiveIntensity = h.glow; }
+  }
+  if (mat.name.startsWith('MAT_Neon_') || mat.name.startsWith('MAT_FairyLight_') ||
+      mat.name.startsWith('MAT_Paint_Glow_') || mat.name === 'MAT_Sign_StarGold') {
+    m.emissiveIntensity = 1.6;
+    m.toneMapped = false;   // keep glowing things bright and saturated
+  }
+  return m;
+}
+
+// ---------- Load the room and play every animation on a loop
+let mixer = null;
+const cache = new Map();
+new GLTFLoader().load('leorah_room.glb', (gltf) => {
+  gltf.scene.traverse((o) => {
+    if (o.isMesh) {
+      const swap = (mat) => { if (!cache.has(mat)) cache.set(mat, simplify(mat)); return cache.get(mat); };
+      o.material = Array.isArray(o.material) ? o.material.map(swap) : swap(o.material);
+      o.castShadow = false; o.receiveShadow = false;
+    }
+  });
+  scene.add(gltf.scene);
+  if (gltf.animations.length) {
+    mixer = new THREE.AnimationMixer(gltf.scene);
+    for (const clip of gltf.animations) mixer.clipAction(clip).setLoop(THREE.LoopRepeat).play();
+  }
+  document.getElementById('loading').remove();
+}, undefined, (err) => {
+  document.getElementById('loading').textContent = 'Could not open the room. Please reload.';
+  console.error(err);
+});
+
+// ---------- Render loop
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), 0.1);
+  if (mixer) mixer.update(dt);
+  if (!renderer.xr.isPresenting) controls.update();
+  renderer.render(scene, camera);
+});
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
