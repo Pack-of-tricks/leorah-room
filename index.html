@@ -74,8 +74,8 @@ const handMade = {
   MAT_Bed_CloudWhite:       { color: [0.96, 0.92, 0.96], rough: 0.95 },
   MAT_Floor_LavenderCarpet: { color: [0.51, 0.40, 0.75], rough: 1.0 },
   MAT_Rug_CottonCandy:      { color: [0.97, 0.43, 0.71], rough: 1.0 },
-  MAT_Aqua_SandGlow:        { color: [0.62, 0.52, 0.66], rough: 1.0, glow: 0.12 },
-  MAT_Aqua_TankWall:        { color: [0.22, 0.38, 0.66], rough: 1.0, glow: 0.15 },
+  MAT_Aqua_SandGlow:        { color: [0.06, 0.15, 0.30], rough: 1.0, glow: 0.35 },
+  MAT_Aqua_TankWall:        { color: [0.04, 0.10, 0.24], rough: 1.0, glow: 0.30 },
   MAT_Floor_GlassFrosted:   { color: [0.55, 0.72, 1.00], rough: 0.1 },
 };
 
@@ -103,6 +103,14 @@ function simplify(mat) {
       mat.name.startsWith('MAT_Paint_Glow_') || mat.name === 'MAT_Sign_StarGold') {
     m.emissiveIntensity = 1.6;
     m.toneMapped = false;   // keep glowing things bright and saturated
+  }
+  // sea life under the glass: bright glowing creatures, softer glowing coral and seaweed
+  if (mat.name.startsWith('MAT_Fish_Glow_') || mat.name.startsWith('MAT_Jelly_Glow_')) {
+    m.emissiveIntensity = 0.9; m.toneMapped = false;
+  }
+  if (mat.name.startsWith('MAT_Coral_') || mat.name === 'MAT_Aqua_Seaweed' || mat.name === 'MAT_Aqua_Starfish' ||
+      mat.name.startsWith('MAT_Turtle_')) {
+    m.emissiveIntensity = 0.55; m.toneMapped = false;
   }
   return m;
 }
