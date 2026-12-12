@@ -300,6 +300,103 @@ function swimKoi(dt) {
 }
 window.koi = koi; window.leorah = leorah;
 
+// ---------- Fireflies: tiny glowing lights drifting on random, slow paths through the room
+// Each one gently brightens and dims at its own pace (never flashing). Now and then a single firefly
+// drifts over and hovers near Leorah at arm's length for a few seconds, then floats away.
+const FF_COUNT = 40;
+const FF_BOUNDS = { minX: -2.0, maxX: 2.0, minY: 0.45, maxY: 2.45, minZ: -2.8, maxZ: 1.8 };
+const ffPos = new Float32Array(FF_COUNT * 3), ffCol = new Float32Array(FF_COUNT * 3);
+const ffPhase = new Float32Array(FF_COUNT), ffRate = new Float32Array(FF_COUNT), ffSize = new Float32Array(FF_COUNT);
+const fireflies = [];
+const palette = [[1.0, 0.85, 0.35], [1.0, 0.85, 0.35], [0.95, 1.0, 0.45], [1.0, 0.85, 0.35], [1.0, 0.55, 0.8], [0.55, 1.0, 0.85]];
+for (let i = 0; i < FF_COUNT; i++) {
+  const p = new THREE.Vector3(rand(FF_BOUNDS.minX, FF_BOUNDS.maxX), rand(0.8, 2.3), rand(FF_BOUNDS.minZ, FF_BOUNDS.maxZ));
+  fireflies.push({ p, v: new THREE.Vector3(), ph: [rand(0, 6.28), rand(0, 6.28), rand(0, 6.28)], f: rand(0.08, 0.2),
+                   visiting: 0, spot: new THREE.Vector3() });
+  const c = palette[i % palette.length];
+  ffCol.set(c, i * 3); ffPhase[i] = rand(0, 6.28); ffRate[i] = rand(1.2, 2.4); ffSize[i] = rand(0.022, 0.04);
+}
+const ffGeo = new THREE.BufferGeometry();
+ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3));
+ffGeo.setAttribute('aColor', new THREE.BufferAttribute(ffCol, 3));
+ffGeo.setAttribute('aPhase', new THREE.BufferAttribute(ffPhase, 1));
+ffGeo.setAttribute('aRate', new THREE.BufferAttribute(ffRate, 1));
+ffGeo.setAttribute('aSize', new THREE.BufferAttribute(ffSize, 1));
+const ffMat = new THREE.ShaderMaterial({
+  uniforms: { uTime: water.time, uScale: { value: 600 } },
+  vertexShader: `
+    attribute vec3 aColor; attribute float aPhase; attribute float aRate; attribute float aSize;
+    uniform float uTime; uniform float uScale;
+    varying vec3 vColor; varying float vGlow;
+    void main() {
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      gl_Position = projectionMatrix * mv;
+      float s = 0.5 + 0.5 * sin(uTime * 6.2831 / (aRate * 2.0) + aPhase);   // slow breathing glow (2.4-4.8 s)
+      vGlow = 0.25 + 0.75 * s * s;
+      vColor = aColor;
+      gl_PointSize = clamp(aSize * uScale / max(-mv.z, 0.1), 1.0, 48.0);
+    }`,
+  fragmentShader: `
+    varying vec3 vColor; varying float vGlow;
+    void main() {
+      float d = length(gl_PointCoord - 0.5);
+      float halo = smoothstep(0.5, 0.0, d);
+      float core = smoothstep(0.14, 0.0, d);
+      gl_FragColor = vec4(vColor * (halo * halo * 0.9 + core * 1.2) * vGlow, 1.0);
+    }`,
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+});
+const ffPoints = new THREE.Points(ffGeo, ffMat);
+ffPoints.frustumCulled = false;
+scene.add(ffPoints);
+const _head = new THREE.Vector3(), _away = new THREE.Vector3(), _acc = new THREE.Vector3();
+let ffVisitCooldown = rand(6, 12);
+function driftFireflies(dt) {
+  const viewer = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  viewer.getWorldPosition(_head);
+  ffMat.uniforms.uScale.value = renderer.xr.isPresenting ? 900 : window.innerHeight * 0.75;
+  // now and then, one firefly comes to say hello
+  ffVisitCooldown -= dt;
+  if (ffVisitCooldown <= 0) {
+    ffVisitCooldown = rand(10, 20);
+    const f = fireflies[Math.floor(Math.random() * FF_COUNT)];
+    if (!f.visiting) {
+      const a = rand(-Math.PI, Math.PI);
+      f.visiting = rand(5, 9);
+      f.spot.set(_head.x + Math.cos(a) * rand(0.5, 0.7), THREE.MathUtils.clamp(_head.y - rand(0.05, 0.25), 0.6, 2.2), _head.z + Math.sin(a) * rand(0.5, 0.7));
+    }
+  }
+  const t = water.time.value;
+  for (let i = 0; i < FF_COUNT; i++) {
+    const f = fireflies[i];
+    // gentle wandering: a slowly changing breeze unique to each firefly
+    _acc.set(Math.sin(t * f.f + f.ph[0]) + 0.5 * Math.sin(t * f.f * 2.3 + f.ph[1]),
+             0.6 * Math.sin(t * f.f * 1.7 + f.ph[2]),
+             Math.cos(t * f.f * 1.3 + f.ph[1]) + 0.5 * Math.sin(t * f.f * 2.9 + f.ph[0])).multiplyScalar(0.05);
+    if (f.visiting > 0) {
+      f.visiting -= dt;
+      _away.copy(f.spot).sub(f.p); _acc.addScaledVector(_away, 0.25);
+      f.spot.y += Math.sin(t * 0.9 + f.ph[0]) * 0.02 * dt;
+    }
+    // stay inside the room
+    const B = FF_BOUNDS;
+    if (f.p.x < B.minX) _acc.x += 0.2; if (f.p.x > B.maxX) _acc.x -= 0.2;
+    if (f.p.y < B.minY) _acc.y += 0.2; if (f.p.y > B.maxY) _acc.y -= 0.2;
+    if (f.p.z < B.minZ) _acc.z += 0.2; if (f.p.z > B.maxZ) _acc.z -= 0.2;
+    // never drift into her face
+    _away.copy(f.p).sub(_head); const d = _away.length();
+    if (d < 0.4 && d > 1e-4) _acc.addScaledVector(_away, (0.4 - d) * 2.0 / d);
+    f.v.addScaledVector(_acc, dt);
+    f.v.multiplyScalar(Math.exp(-dt * 0.8));                         // soft air resistance
+    const sp = f.v.length(), max = f.visiting > 0 ? 0.08 : 0.12;     // slow, floaty
+    if (sp > max) f.v.multiplyScalar(max / sp);
+    f.p.addScaledVector(f.v, dt);
+    ffPos[i * 3] = f.p.x; ffPos[i * 3 + 1] = f.p.y; ffPos[i * 3 + 2] = f.p.z;
+  }
+  ffGeo.attributes.position.needsUpdate = true;
+}
+window.fireflies = fireflies;
+
 // ---------- Moment of wonder: the baby dragon gently turns its head to look at Leorah
 const _cam = new THREE.Vector3(), _local = new THREE.Vector3();
 const _target = new THREE.Quaternion(), _euler = new THREE.Euler(0, 0, 0, 'YXZ');
@@ -347,6 +444,7 @@ renderer.setAnimationLoop(() => {
   water.time.value += dt;
   dragonLooksAtLeorah(dt);
   swimKoi(dt);
+  driftFireflies(dt);
   if (!renderer.xr.isPresenting) controls.update();
   renderer.render(scene, camera);
 });
