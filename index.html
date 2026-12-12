@@ -25,6 +25,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 // ---------- Renderer (tuned for the Quest 2)
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -62,6 +63,77 @@ scene.add(nameGlow);
 const aquaGlow = new THREE.PointLight(0x7fc4ff, 0.7, 4.5, 1.5);
 aquaGlow.position.set(0.0, -0.12, -0.5);  // soft blue light inside the aquarium under the glass floor
 scene.add(aquaGlow);
+
+// ---------- Water magic: rippling light, glow from below, polished glass
+const water = { time: { value: 0 } };
+const pmrem = new THREE.PMREMGenerator(renderer);
+const glassReflections = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+const CAUSTIC_GLSL = `
+  uniform float uTime;
+  varying vec3 vWorldPos;
+  // soft, tileable "sunlight through water" pattern
+  float caustic(vec2 uv, float time) {
+    vec2 p = mod(uv * 6.28318, 6.28318) - 250.0;
+    vec2 i = p; float c = 1.0; float inten = 0.005;
+    for (int n = 0; n < 4; n++) {
+      float t = time * (1.0 - (3.5 / float(n + 1)));
+      i = p + vec2(cos(t - i.x) + sin(t + i.y), sin(t - i.y) + cos(t + i.x));
+      c += 1.0 / length(vec2(p.x / (sin(i.x + t) / inten), p.y / (cos(i.y + t) / inten)));
+    }
+    c /= 4.0; c = 1.17 - pow(c, 1.4);
+    return clamp(pow(abs(c), 8.0), 0.0, 1.0);
+  }
+`;
+const UPLIGHT = 'vec3(0.25, 0.75, 0.95)';   // soft aqua glow rising from the aquarium
+
+function addWorldPos(shader) {
+  shader.uniforms.uTime = water.time;
+  shader.vertexShader = 'varying vec3 vWorldPos;\n' + shader.vertexShader.replace(
+    '#include <worldpos_vertex>',
+    '#include <worldpos_vertex>\n  vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  shader.fragmentShader = CAUSTIC_GLSL + shader.fragmentShader;
+}
+
+function makeMagic(m, kind) {
+  if (kind === 'glass') {
+    m.envMap = glassReflections; m.envMapIntensity = 0.8; m.roughness = 0.04; m.metalness = 0.0;
+  }
+  m.onBeforeCompile = (shader) => {
+    addWorldPos(shader);
+    let add = '';
+    if (kind === 'sand') {
+      // dancing light on the sea floor
+      add = `
+        float cs = caustic(vWorldPos.xz * 0.55, uTime * 0.45);
+        totalEmissiveRadiance += vec3(0.55, 0.85, 1.0) * cs * 0.9;`;
+    } else if (kind === 'tank') {
+      add = `
+        float ct = caustic(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 2.0) * 0.55, uTime * 0.45);
+        totalEmissiveRadiance += vec3(0.45, 0.8, 1.0) * ct * 0.55;`;
+    } else if (kind === 'uplight') {
+      // aqua glow on everything near the floor, with faint ripples low on the walls
+      add = `
+        float h = max(vWorldPos.y, 0.0);
+        float glow = exp(-h * 1.6);
+        float rip = 0.0;
+        if (h < 1.1) rip = caustic(vec2(vWorldPos.x + vWorldPos.z, h * 1.5) * 0.5, uTime * 0.4) * (1.0 - h / 1.1);
+        totalEmissiveRadiance += ${UPLIGHT} * (glow * 0.22 + rip * 0.35);`;
+    }
+    if (add) shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + add);
+    if (kind === 'glass') {
+      // polished glass: brighter and more reflective at low viewing angles (Fresnel)
+      shader.fragmentShader = shader.fragmentShader.replace('#include <dithering_fragment>', `
+        float fres = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.0);
+        gl_FragColor.rgb += vec3(0.65, 0.85, 1.0) * fres * 0.35;
+        gl_FragColor.a = mix(gl_FragColor.a, 0.55, fres);
+        #include <dithering_fragment>`);
+    }
+  };
+  m.customProgramCacheKey = () => 'magic-' + kind;
+  return m;
+}
 
 // Colours for surfaces whose textures are hand-made in Blender (not exported yet)
 const handMade = {
@@ -112,6 +184,11 @@ function simplify(mat) {
       mat.name.startsWith('MAT_Turtle_')) {
     m.emissiveIntensity = 0.55; m.toneMapped = false;
   }
+  // water effects
+  if (mat.name === 'MAT_Aqua_SandGlow') return makeMagic(m, 'sand');
+  if (mat.name === 'MAT_Aqua_TankWall') return makeMagic(m, 'tank');
+  if (mat.name === 'MAT_Floor_GlassFrosted') return makeMagic(m, 'glass');
+  if (!m.transparent && m.toneMapped !== false) return makeMagic(m, 'uplight');
   return m;
 }
 
@@ -143,6 +220,7 @@ const clock = new THREE.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1);
   if (mixer) mixer.update(dt);
+  water.time.value += dt;
   if (!renderer.xr.isPresenting) controls.update();
   renderer.render(scene, camera);
 });
