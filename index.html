@@ -106,7 +106,7 @@ function makeMagic(m, kind) {
       // dancing light on the sea floor
       add = `
         float cs = caustic(vWorldPos.xz * 0.55, uTime * 0.45);
-        totalEmissiveRadiance += vec3(0.55, 0.85, 1.0) * cs * 0.9;`;
+        totalEmissiveRadiance += vec3(0.55, 0.85, 1.0) * cs * 0.6;`;
     } else if (kind === 'tank') {
       add = `
         float ct = caustic(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 2.0) * 0.55, uTime * 0.45);
