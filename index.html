@@ -58,6 +58,9 @@ scene.add(treeGlow);
 const nameGlow = new THREE.PointLight(0xff9fd6, 1.2, 2.5, 2);
 nameGlow.position.set(0.75, 1.5, -1.9);   // in front of the floating name
 scene.add(nameGlow);
+const aquaGlow = new THREE.PointLight(0x9fdcff, 2.0, 4.5, 1.5);
+aquaGlow.position.set(0.0, -0.12, -0.5);  // soft blue light inside the aquarium under the glass floor
+scene.add(aquaGlow);
 
 // Colours for surfaces whose textures are hand-made in Blender (not exported yet)
 const handMade = {
@@ -81,6 +84,9 @@ function simplify(mat) {
     emissive: mat.emissive ? mat.emissive.clone() : new THREE.Color(0, 0, 0),
     emissiveIntensity: mat.emissiveIntensity ?? 1.0,
     side: mat.side,
+    transparent: mat.transparent,
+    opacity: mat.opacity ?? 1.0,
+    depthWrite: !mat.transparent,
   });
   m.name = mat.name;
   const h = handMade[mat.name];
