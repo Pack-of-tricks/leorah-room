@@ -202,50 +202,103 @@ function simplify(mat) {
 let mixer = null;
 let dragonHead = null;
 
-// ---------- Moment of wonder: when Leorah stands still, the koi slowly gather and circle under her feet
+// ---------- Free-swimming koi with their own little moods (moment of wonder: they come to visit Leorah)
+// Each koi always faces where it is going, turns in lazy arcs, drifts at its own slow pace and keeps
+// away from the tank walls and each other. When Leorah stands still, each fish decides on its own
+// whether and when to come and linger around her feet; after a while it wanders off again.
 const koi = [];
-const visit = { still: 0, target: 0, w: 0, t: 0, gather: new THREE.Vector3(), prev: new THREE.Vector3(), hasPrev: false };
-const _feet = new THREE.Vector3(), _pq = new THREE.Quaternion(), _lm = new THREE.Matrix4();
-const _zero = new THREE.Vector3(0, 0, 0), _up = new THREE.Vector3(0, 1, 0);
-function onPearlIsland(x, z) { return x < 0.4 && z < -1.7; }   // the solid floor under the bed and tree
+const clipActions = new Map();
+const TANK = { minX: -1.9, maxX: 1.9, minZ: -2.7, maxZ: 1.7 };
+const leorah = { feet: new THREE.Vector3(), prev: new THREE.Vector3(), hasPrev: false, still: 0, present: false };
+const _v = new THREE.Vector3(), _fwd = new THREE.Vector3(), _lm = new THREE.Matrix4(), _roll = new THREE.Quaternion();
+const _zero = new THREE.Vector3(0, 0, 0), _up = new THREE.Vector3(0, 1, 0), _zAxis = new THREE.Vector3(0, 0, -1);
+const rand = (a, b) => a + Math.random() * (b - a);
+const angDiff = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a));
+function onPearlIsland(x, z) { return x < 0.45 && z < -1.6; }
 function setupKoi(root) {
   for (let i = 1; i <= 6; i++) {
     const obj = root.getObjectByName('Aqua_Koi_0' + i);
     if (!obj) continue;
-    koi.push({ obj, homePos: obj.position.clone(), homeQuat: obj.quaternion.clone(),
-               wp: new THREE.Vector3(), wq: new THREE.Quaternion(), vp: new THREE.Vector3(), vq: new THREE.Quaternion(),
-               tan: new THREE.Vector3(), phase: i * 1.05, dir: i % 2 ? 1 : -1, radius: 0.24 + 0.055 * i });
+    scene.attach(obj);                                   // from now on the koi swim freely, steered here
+    obj.getWorldPosition(_v);
+    koi.push({ obj, x: _v.x, z: _v.z, y: rand(-0.28, -0.14), yT: rand(-0.3, -0.12),
+               h: rand(-Math.PI, Math.PI), speed: 0.05, speedT: 0.05, turn: 0,
+               ph: [rand(0, 6.28), rand(0, 6.28), rand(0, 6.28)], t: rand(0, 100),
+               state: 'wander', timer: rand(2, 6), visitA: 0, visitR: 0.4, visitDir: 1,
+               swim: clipActions.get('Aqua_Koi_0' + i) || null });
   }
 }
-function koiVisitLeorah(dt) {
-  if (!koi.length) return;
+function updateLeorah(dt) {
   const viewer = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
-  viewer.getWorldPosition(_feet); _feet.y = 0;
-  if (visit.hasPrev) visit.still = (_feet.distanceTo(visit.prev) / Math.max(dt, 1e-3) < 0.12) ? visit.still + dt : 0;
-  visit.prev.copy(_feet); visit.hasPrev = true;
-  const onGlass = Math.abs(_feet.x) < 1.95 && _feet.z > -2.75 && _feet.z < 1.75 && !onPearlIsland(_feet.x, _feet.z);
-  if (!visit.target && visit.still > 2.0 && onGlass) { visit.target = 1; visit.gather.copy(_feet); }
-  if (visit.target && (_feet.distanceTo(visit.gather) > 0.4 || !onGlass)) visit.target = 0;
-  const rate = visit.target ? 0.22 : 0.3;                       // slow and gentle, never rushing at her
-  visit.w += Math.sign(visit.target - visit.w) * Math.min(Math.abs(visit.target - visit.w), rate * dt);
-  visit.t += dt;
-  const e = visit.w * visit.w * (3 - 2 * visit.w);
-  for (let i = 0; i < koi.length; i++) {
-    const k = koi[i];
-    k.obj.position.copy(k.homePos); k.obj.quaternion.copy(k.homeQuat);   // normal swimming path
-    if (e < 0.0001) continue;
-    k.obj.parent.updateWorldMatrix(true, false); k.obj.updateMatrixWorld(true);
-    k.obj.getWorldPosition(k.wp); k.obj.getWorldQuaternion(k.wq);
-    const ang = k.phase + visit.t * 0.3 * k.dir;                  // circling slowly around her feet
-    k.vp.set(visit.gather.x + Math.cos(ang) * k.radius, -0.1 - 0.035 * (i % 3), visit.gather.z + Math.sin(ang) * k.radius);
-    k.tan.set(-Math.sin(ang) * k.dir, 0, Math.cos(ang) * k.dir);
-    _lm.lookAt(_zero, k.tan, _up); k.vq.setFromRotationMatrix(_lm);  // the fish's nose (-Z) follows the circle
-    k.wp.lerp(k.vp, e); k.wq.slerp(k.vq, e);
-    k.obj.parent.worldToLocal(k.wp); k.obj.position.copy(k.wp);
-    k.obj.parent.getWorldQuaternion(_pq); k.obj.quaternion.copy(_pq.invert().multiply(k.wq));
+  viewer.getWorldPosition(leorah.feet); leorah.feet.y = 0;
+  if (leorah.hasPrev) leorah.still = (leorah.feet.distanceTo(leorah.prev) / Math.max(dt, 1e-3) < 0.12) ? leorah.still + dt : 0;
+  leorah.prev.copy(leorah.feet); leorah.hasPrev = true;
+  const f = leorah.feet;
+  const onGlass = f.x > TANK.minX && f.x < TANK.maxX && f.z > TANK.minZ && f.z < TANK.maxZ && !onPearlIsland(f.x, f.z);
+  leorah.present = onGlass && leorah.still > 2.0;
+}
+function swimKoi(dt) {
+  if (!koi.length) return;
+  updateLeorah(dt);
+  for (const k of koi) {
+    k.t += dt; k.timer -= dt;
+    // --- moods
+    if (k.state === 'wander' && k.timer <= 0) {
+      if (leorah.present && Math.random() < 0.6) {      // come and say hello
+        k.state = 'visit'; k.timer = rand(9, 22);
+        k.visitA = Math.atan2(k.z - leorah.feet.z, k.x - leorah.feet.x);
+        k.visitR = rand(0.3, 0.6); k.visitDir = Math.random() < 0.5 ? -1 : 1;
+      } else k.timer = rand(3, 8);
+    } else if (k.state === 'visit' && (k.timer <= 0 || (!leorah.present && Math.random() < dt * 0.25))) {
+      k.state = 'wander'; k.timer = rand(7, 16);          // wander off for a while, maybe come back later
+    }
+    // --- where it would like to go
+    let desired = k.h;
+    if (k.state === 'wander') {
+      k.speedT = 0.045 + 0.025 * Math.sin(k.t * 0.21 + k.ph[0]) + 0.012 * Math.sin(k.t * 0.53 + k.ph[1]);
+      if (Math.sin(k.t * 0.11 + k.ph[2]) > 0.85) k.speedT *= 0.45;   // now and then just glide
+      desired = k.h + 0.5 * Math.sin(k.t * 0.17 + k.ph[1]) + 0.3 * Math.sin(k.t * 0.41 + k.ph[2]);
+      if (Math.random() < dt * 0.05) k.yT = rand(-0.3, -0.12);
+    } else {
+      k.visitA += k.visitDir * dt * (0.06 + 0.03 * Math.sin(k.t * 0.3 + k.ph[0]));
+      if (Math.random() < dt * 0.04) k.visitDir *= -1;
+      const r = k.visitR + 0.08 * Math.sin(k.t * 0.25 + k.ph[1]);
+      const tx = leorah.feet.x + Math.cos(k.visitA) * r, tz = leorah.feet.z + Math.sin(k.visitA) * r;
+      const dx = tx - k.x, dz = tz - k.z, d = Math.hypot(dx, dz);
+      desired = Math.atan2(dz, dx);
+      k.speedT = THREE.MathUtils.clamp(d * 0.18, 0.018, 0.06);
+      k.yT = -0.11;
+    }
+    // --- stay in the tank, off the pearl island, and give each other room
+    let ax = 0, az = 0; const m = 0.45;
+    if (k.x < TANK.minX + m) ax += (TANK.minX + m - k.x); if (k.x > TANK.maxX - m) ax -= (k.x - TANK.maxX + m);
+    if (k.z < TANK.minZ + m) az += (TANK.minZ + m - k.z); if (k.z > TANK.maxZ - m) az -= (k.z - TANK.maxZ + m);
+    if (k.x < 0.75 && k.z < -1.3) { ax += (0.75 - k.x) * 0.6; az += 0.3; }   // drift out from under the bed's solid floor
+    for (const o of koi) if (o !== k) {
+      const dx = k.x - o.x, dz = k.z - o.z, d = Math.hypot(dx, dz);
+      if (d < 0.32 && d > 1e-4) { ax += dx / d * (0.32 - d); az += dz / d * (0.32 - d); }
+    }
+    if (ax || az) {
+      const w = Math.min(1, Math.hypot(ax, az) * 4);
+      desired = Math.atan2(Math.sin(desired) * (1 - w) + az * w * 3, Math.cos(desired) * (1 - w) + ax * w * 3);
+    }
+    // --- turn gently toward it (lazy arcs), ease the speed, move forward
+    const want = THREE.MathUtils.clamp(angDiff(k.h, desired) * 0.6, -0.35, 0.35);
+    k.turn += (want - k.turn) * Math.min(1, dt * 1.5);
+    k.h += k.turn * dt;
+    k.speed += (k.speedT - k.speed) * Math.min(1, dt * 0.6);
+    k.x += Math.cos(k.h) * k.speed * dt; k.z += Math.sin(k.h) * k.speed * dt;
+    k.y += (k.yT - k.y) * Math.min(1, dt * 0.15);
+    // --- place and point the fish: nose (-Z) along its path, leaning softly into turns
+    k.obj.position.set(k.x, k.y, k.z);
+    _fwd.set(Math.cos(k.h), 0, Math.sin(k.h));
+    _lm.lookAt(_zero, _fwd, _up); k.obj.quaternion.setFromRotationMatrix(_lm);
+    _roll.setFromAxisAngle(_zAxis, THREE.MathUtils.clamp(-k.turn * 0.6, -0.2, 0.2)); k.obj.quaternion.multiply(_roll);
+    // --- tail beat follows the speed: slow fish, slow tail
+    if (k.swim) k.swim.timeScale = 0.3 + k.speed * 7;
   }
 }
-window.visit = visit;
+window.koi = koi; window.leorah = leorah;
 
 // ---------- Moment of wonder: the baby dragon gently turns its head to look at Leorah
 const _cam = new THREE.Vector3(), _local = new THREE.Vector3();
@@ -275,11 +328,11 @@ new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   });
   scene.add(gltf.scene);
   dragonHead = gltf.scene.getObjectByName('Dragon_HeadLook') || null;
-  setupKoi(gltf.scene);
   if (gltf.animations.length) {
     mixer = new THREE.AnimationMixer(gltf.scene);
-    for (const clip of gltf.animations) mixer.clipAction(clip).setLoop(THREE.LoopRepeat).play();
+    for (const clip of gltf.animations) clipActions.set(clip.name, mixer.clipAction(clip).setLoop(THREE.LoopRepeat).play());
   }
+  setupKoi(gltf.scene);
   document.getElementById('loading').remove();
 }, undefined, (err) => {
   document.getElementById('loading').textContent = 'Could not open the room. Please reload.';
@@ -293,7 +346,7 @@ renderer.setAnimationLoop(() => {
   if (mixer) mixer.update(dt);
   water.time.value += dt;
   dragonLooksAtLeorah(dt);
-  koiVisitLeorah(dt);
+  swimKoi(dt);
   if (!renderer.xr.isPresenting) controls.update();
   renderer.render(scene, camera);
 });
