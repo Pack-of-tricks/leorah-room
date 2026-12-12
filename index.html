@@ -214,7 +214,7 @@ function dragonLooksAtLeorah(dt) {
   dragonHead.quaternion.slerp(_target, 1 - Math.exp(-dt * 1.2));  // slow, gentle turn
 }
 const cache = new Map();
-const ROOM_VERSION = 8;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 9;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
