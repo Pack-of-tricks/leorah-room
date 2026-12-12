@@ -161,6 +161,7 @@ function simplify(mat) {
     emissiveIntensity: mat.emissiveIntensity ?? 1.0,
     side: mat.side,
     transparent: mat.transparent,
+    vertexColors: mat.vertexColors,   // koi colour patterns
     opacity: mat.opacity ?? 1.0,
     depthWrite: !mat.transparent,
   });
@@ -178,6 +179,9 @@ function simplify(mat) {
   }
   // sea life under the glass: bright glowing creatures, softer glowing coral and seaweed
   if (mat.name.startsWith('MAT_Crystal_')) { m.emissiveIntensity = 0.8; m.toneMapped = false; }
+  if (mat.name.startsWith('MAT_Jelly_')) { m.emissiveIntensity = 1.0; m.toneMapped = false; }
+  if (mat.name === 'MAT_Chest_Coins' || mat.name === 'MAT_Chest_Gems') { m.emissiveIntensity = 1.0; m.toneMapped = false; }
+  if (mat.name === 'MAT_Aqua_Bubble') { m.emissiveIntensity = 0.8; m.toneMapped = false; }
   if (mat.name.startsWith('MAT_Fish_Glow_') || mat.name.startsWith('MAT_Jelly_Glow_')) {
     m.emissiveIntensity = 0.9; m.toneMapped = false;
   }
@@ -214,7 +218,7 @@ function dragonLooksAtLeorah(dt) {
   dragonHead.quaternion.slerp(_target, 1 - Math.exp(-dt * 1.2));  // slow, gentle turn
 }
 const cache = new Map();
-const ROOM_VERSION = 9;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 10;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
