@@ -115,9 +115,10 @@ function makeMagic(m, kind) {
       // aqua glow on everything near the floor, with faint ripples low on the walls
       add = `
         float h = max(vWorldPos.y, 0.0);
-        float glow = exp(-h * 1.6);
+        float above = step(-0.02, vWorldPos.y);          // only things above the glass catch the glow
+        float glow = exp(-h * 1.6) * above;
         float rip = 0.0;
-        if (h < 1.1) rip = caustic(vec2(vWorldPos.x + vWorldPos.z, h * 1.5) * 0.5, uTime * 0.4) * (1.0 - h / 1.1);
+        if (h < 1.1 && above > 0.5) rip = caustic(vec2(vWorldPos.x + vWorldPos.z, h * 1.5) * 0.5, uTime * 0.4) * (1.0 - h / 1.1);
         totalEmissiveRadiance += ${UPLIGHT} * (glow * 0.22 + rip * 0.35);`;
     }
     if (add) shader.fragmentShader = shader.fragmentShader.replace(
