@@ -455,7 +455,7 @@ function chessBow(dt) {
   if (!busy) chess.t = -1;
 }
 const cache = new Map();
-const ROOM_VERSION = 13;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 14;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
