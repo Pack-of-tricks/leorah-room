@@ -416,7 +416,7 @@ function dragonLooksAtLeorah(dt) {
 
 // ---------- Chess pieces bow hello when Leorah walks up to the table
 const chess = { pieces: [], center: new THREE.Vector3(-1.15, 0, 0.55), armed: true, t: -1, near: false, dist: 99 };
-const _up = new THREE.Vector3(0, 1, 0), _pp = new THREE.Vector3(), _dir = new THREE.Vector3(), _ax = new THREE.Vector3(), _qb = new THREE.Quaternion(), _vp = new THREE.Vector3();
+const cb_up = new THREE.Vector3(0, 1, 0), cb_pp = new THREE.Vector3(), cb_dir = new THREE.Vector3(), cb_ax = new THREE.Vector3(), cb_qb = new THREE.Quaternion(), cb_vp = new THREE.Vector3();
 function setupChess(root) {
   root.traverse((o) => {
     if (o.name && o.name.startsWith('Chess_Piece_')) chess.pieces.push({ obj: o, base: o.quaternion.clone() });
@@ -427,8 +427,8 @@ function setupChess(root) {
 function chessBow(dt) {
   if (!chess.pieces.length) return;
   const viewer = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
-  viewer.getWorldPosition(_vp);
-  chess.dist = Math.hypot(_vp.x - chess.center.x, _vp.z - chess.center.z);
+  viewer.getWorldPosition(cb_vp);
+  chess.dist = Math.hypot(cb_vp.x - chess.center.x, cb_vp.z - chess.center.z);
   chess.near = chess.dist < 1.05;
   if (chess.near && chess.armed) { chess.armed = false; chess.t = 0; }
   if (!chess.near && chess.dist > 1.4 && chess.t < 0) chess.armed = true;
@@ -441,11 +441,11 @@ function chessBow(dt) {
     let ang = 0;
     if (u > 0 && u < 1) { ang = A * (0.5 - 0.5 * Math.cos(2 * Math.PI * u)); busy = true; }
     else if (u <= 0) busy = true;
-    p.obj.getWorldPosition(_pp);
-    _dir.set(_vp.x - _pp.x, 0, _vp.z - _pp.z).normalize();
-    _ax.crossVectors(_up, _dir).normalize();
-    _qb.setFromAxisAngle(_ax, ang);
-    p.obj.quaternion.copy(_qb).multiply(p.base);
+    p.obj.getWorldPosition(cb_pp);
+    cb_dir.set(cb_vp.x - cb_pp.x, 0, cb_vp.z - cb_pp.z).normalize();
+    cb_ax.crossVectors(cb_up, cb_dir).normalize();
+    cb_qb.setFromAxisAngle(cb_ax, ang);
+    p.obj.quaternion.copy(cb_qb).multiply(p.base);
   }
   if (!busy) chess.t = -1;
 }
