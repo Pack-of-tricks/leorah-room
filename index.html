@@ -168,7 +168,8 @@ function simplify(mat) {
   });
   if (mat.name && mat.name.startsWith('MAT_Chess_')) {   // no reflections to mirror, so keep chess gold warm, not grey
     m.metalness = 0.0;
-    if (mat.name === 'MAT_Chess_Gold' || mat.name === 'MAT_Chess_Frame') { m.emissive.set(0xffc86b); m.emissiveIntensity = 0.18; }
+    if (mat.name === 'MAT_Chess_Gold') m.color.setHex(0xc98a1e);    // deep honey gold, readable on the cream sign
+    if (mat.name === 'MAT_Chess_Frame') m.color.setHex(0xe2ad4e);
   }
   m.name = mat.name;
   const h = handMade[mat.name];
