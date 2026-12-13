@@ -44,39 +44,43 @@ document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
 
 // ---------- Soothing music: "Leorah's Garden Lullaby" (an original music-box loop, 3 min)
-// Browsers only allow sound after a tap, so it starts on the first click or "Enter VR", fading in gently.
-const music = { ctx: null, gain: null, src: null, wanted: true, started: false, VOLUME: 0.4 };
-async function startMusic() {
-  if (music.started || !music.wanted) return;
-  music.started = true;
-  try {
-    music.ctx = music.ctx || new (window.AudioContext || window.webkitAudioContext)();
-    await music.ctx.resume();
-    music.gain = music.ctx.createGain(); music.gain.gain.value = 0; music.gain.connect(music.ctx.destination);
-    const data = await fetch('leorah_lullaby.ogg?v=1').then(r => r.arrayBuffer());
-    const buf = await music.ctx.decodeAudioData(data);
-    music.src = music.ctx.createBufferSource(); music.src.buffer = buf;
-    music.src.loop = true; music.src.loopStart = 0; music.src.loopEnd = 182.857;   // seamless loop point
-    music.src.connect(music.gain); music.src.start();
-    fadeMusic(music.VOLUME, 6);   // slow, gentle fade-in
-  } catch (e) { console.warn('music', e); music.started = false; }
-}
+// Browsers only allow sound after a tap. A plain <audio> player is started right inside the tap
+// (computer click, "Enter VR" button, or a trigger press in the headset), then faded in slowly.
+const music = { el: new Audio(), wanted: true, playing: false, VOLUME: 0.4, fadeTimer: null };
+music.el.src = music.el.canPlayType('audio/ogg; codecs="opus"') ? 'leorah_lullaby.ogg?v=2' : 'leorah_lullaby.mp3?v=2';
+music.el.loop = true; music.el.preload = 'auto'; music.el.volume = 0;
 function fadeMusic(to, secs) {
-  if (!music.gain) return;
-  const g = music.gain.gain, t = music.ctx.currentTime;
-  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(to, t + secs);
+  clearInterval(music.fadeTimer);
+  const from = music.el.volume, steps = Math.max(1, Math.round(secs * 10)); let i = 0;
+  music.fadeTimer = setInterval(() => {
+    i++; music.el.volume = Math.min(1, Math.max(0, from + (to - from) * i / steps));
+    if (i >= steps) { clearInterval(music.fadeTimer); if (to === 0) { music.el.pause(); music.playing = false; } }
+  }, 100);
+}
+function startMusic() {
+  if (!music.wanted || music.playing) return;
+  const p = music.el.play();          // must be called directly inside the tap
+  music.playing = true;
+  if (p && p.catch) p.catch((e) => { console.warn('music', e); music.playing = false; });
+  fadeMusic(music.VOLUME, 6);         // slow, gentle fade-in
 }
 const musicBtn = document.getElementById('music');
 musicBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   music.wanted = !music.wanted;
   musicBtn.textContent = music.wanted ? '♪ Music: on' : '♪ Music: off';
-  if (music.wanted) { if (music.started) fadeMusic(music.VOLUME, 3); else startMusic(); }
-  else fadeMusic(0, 2);
+  if (music.wanted) startMusic(); else fadeMusic(0, 2);
 });
 window.addEventListener('pointerdown', startMusic);
+window.addEventListener('click', startMusic);
+window.addEventListener('keydown', startMusic);
 document.getElementById('VRButton')?.addEventListener('click', startMusic);
 renderer.xr.addEventListener('sessionstart', startMusic);
+for (const i of [0, 1]) {            // a trigger press in the headset also starts it
+  const c = renderer.xr.getController(i);
+  c.addEventListener('selectstart', startMusic);
+  c.addEventListener('squeezestart', startMusic);
+}
 window.music = music;
 
 const scene = new THREE.Scene();
