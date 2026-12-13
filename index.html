@@ -106,12 +106,12 @@ function makeMagic(m, kind) {
       // dancing light on the sea floor
       add = `
         float cs = caustic(vWorldPos.xz * 0.55, uTime * 0.45);
-        totalEmissiveRadiance += vec3(0.55, 0.85, 1.0) * cs * 0.6;`;
+        totalEmissiveRadiance += vec3(0.55, 0.85, 1.0) * cs * 0.3;`;
     } else if (kind === 'tank') {
       add = `
         float ct = caustic(vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y * 2.0) * 0.55, uTime * 0.45);
-        totalEmissiveRadiance += vec3(0.45, 0.8, 1.0) * ct * 0.55;`;
-    } else if (kind === 'uplight') {
+        totalEmissiveRadiance += vec3(0.45, 0.8, 1.0) * ct * 0.275;`;
+    } else if (kind === 'uplight' || kind === 'uplightCalm') {
       // aqua glow on everything near the floor, with faint ripples low on the walls
       add = `
         float h = max(vWorldPos.y, 0.0);
@@ -119,7 +119,7 @@ function makeMagic(m, kind) {
         float glow = exp(-h * 1.6) * above;
         float rip = 0.0;
         if (h < 1.1 && above > 0.5) rip = caustic(vec2(vWorldPos.x + vWorldPos.z, h * 1.5) * 0.5, uTime * 0.4) * (1.0 - h / 1.1);
-        totalEmissiveRadiance += ${UPLIGHT} * (glow * 0.22 + rip * 0.35);`;
+        totalEmissiveRadiance += ${UPLIGHT} * (glow * 0.22 + rip * ${kind === 'uplightCalm' ? '0.0' : '0.175'});`;
     }
     if (add) shader.fragmentShader = shader.fragmentShader.replace(
       '#include <emissivemap_fragment>', '#include <emissivemap_fragment>' + add);
@@ -198,7 +198,7 @@ function simplify(mat) {
   if (mat.name === 'MAT_Aqua_SandGlow') return makeMagic(m, 'sand');
   if (mat.name === 'MAT_Aqua_TankWall') return makeMagic(m, 'tank');
   if (mat.name === 'MAT_Floor_GlassFrosted') return makeMagic(m, 'glass');
-  if (!m.transparent && m.toneMapped !== false) return makeMagic(m, 'uplight');
+  if (!m.transparent && m.toneMapped !== false) return makeMagic(m, mat.name.startsWith('MAT_Chess_') ? 'uplightCalm' : 'uplight');   // no moving ripples on the chess board
   return m;
 }
 
@@ -454,7 +454,7 @@ function chessBow(dt) {
   if (!busy) chess.t = -1;
 }
 const cache = new Map();
-const ROOM_VERSION = 12;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 13;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
