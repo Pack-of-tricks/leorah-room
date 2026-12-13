@@ -413,8 +413,44 @@ function dragonLooksAtLeorah(dt) {
   _euler.set(pitch, yaw, 0); _target.setFromEuler(_euler);
   dragonHead.quaternion.slerp(_target, 1 - Math.exp(-dt * 1.2));  // slow, gentle turn
 }
+
+// ---------- Chess pieces bow hello when Leorah walks up to the table
+const chess = { pieces: [], center: new THREE.Vector3(-1.15, 0, 0.55), armed: true, t: -1, near: false, dist: 99 };
+const _up = new THREE.Vector3(0, 1, 0), _pp = new THREE.Vector3(), _dir = new THREE.Vector3(), _ax = new THREE.Vector3(), _qb = new THREE.Quaternion(), _vp = new THREE.Vector3();
+function setupChess(root) {
+  root.traverse((o) => {
+    if (o.name && o.name.startsWith('Chess_Piece_')) chess.pieces.push({ obj: o, base: o.quaternion.clone() });
+  });
+  chess.pieces.forEach((p, i) => { p.delay = (p.obj.name.includes('_White_') ? 0 : 0.5) + (i % 7) * 0.11; });
+  window.chess = chess;
+}
+function chessBow(dt) {
+  if (!chess.pieces.length) return;
+  const viewer = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  viewer.getWorldPosition(_vp);
+  chess.dist = Math.hypot(_vp.x - chess.center.x, _vp.z - chess.center.z);
+  chess.near = chess.dist < 1.05;
+  if (chess.near && chess.armed) { chess.armed = false; chess.t = 0; }
+  if (!chess.near && chess.dist > 1.4 && chess.t < 0) chess.armed = true;
+  if (chess.t < 0) return;
+  chess.t += dt;
+  const T = 2.4, A = 0.38;   // one slow, gentle bow
+  let busy = false;
+  for (const p of chess.pieces) {
+    const u = (chess.t - p.delay) / T;
+    let ang = 0;
+    if (u > 0 && u < 1) { ang = A * (0.5 - 0.5 * Math.cos(2 * Math.PI * u)); busy = true; }
+    else if (u <= 0) busy = true;
+    p.obj.getWorldPosition(_pp);
+    _dir.set(_vp.x - _pp.x, 0, _vp.z - _pp.z).normalize();
+    _ax.crossVectors(_up, _dir).normalize();
+    _qb.setFromAxisAngle(_ax, ang);
+    p.obj.quaternion.copy(_qb).multiply(p.base);
+  }
+  if (!busy) chess.t = -1;
+}
 const cache = new Map();
-const ROOM_VERSION = 11;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 12;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
@@ -430,6 +466,7 @@ new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
     for (const clip of gltf.animations) clipActions.set(clip.name, mixer.clipAction(clip).setLoop(THREE.LoopRepeat).play());
   }
   setupKoi(gltf.scene);
+  setupChess(gltf.scene);
   document.getElementById('loading').remove();
 }, undefined, (err) => {
   document.getElementById('loading').textContent = 'Could not open the room. Please reload.';
@@ -445,6 +482,7 @@ renderer.setAnimationLoop(() => {
   dragonLooksAtLeorah(dt);
   swimKoi(dt);
   driftFireflies(dt);
+  chessBow(dt);
   if (!renderer.xr.isPresenting) controls.update();
   renderer.render(scene, camera);
 });
