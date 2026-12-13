@@ -63,6 +63,9 @@ scene.add(nameGlow);
 const aquaGlow = new THREE.PointLight(0x7fc4ff, 0.7, 4.5, 1.5);
 aquaGlow.position.set(0.0, -0.12, -0.5);  // soft blue light inside the aquarium under the glass floor
 scene.add(aquaGlow);
+const windowGlow = new THREE.PointLight(0xffd3e6, 0.8, 3.2, 1.5);
+windowGlow.position.set(1.95, 1.25, 0.285);  // soft pink daylight coming in through the garden window
+scene.add(windowGlow);
 
 // ---------- Water magic: rippling light, glow from below, polished glass
 const water = { time: { value: 0 } };
@@ -196,6 +199,9 @@ function simplify(mat) {
     m.emissiveIntensity = 0.55; m.toneMapped = false;
   }
   // water effects
+  if (mat.name === 'MAT_View_Baked') {   // garden view outside the window: lighting is baked into vertex colours, so draw it unlit (cheapest)
+    return new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, side: THREE.DoubleSide });
+  }
   if (mat.name === 'MAT_Aqua_SandGlow') return makeMagic(m, 'sand');
   if (mat.name === 'MAT_Aqua_TankWall') return makeMagic(m, 'tank');
   if (mat.name === 'MAT_Floor_GlassFrosted') return makeMagic(m, 'glass');
@@ -454,8 +460,24 @@ function chessBow(dt) {
   }
   if (!busy) chess.t = -1;
 }
+// ---------- The flower on the window sill opens when Leorah comes to the window
+const bloom = { obj: null, open: 0, target: 0, center: new THREE.Vector3(2.15, 0, 0.285) };
+const bl_vp = new THREE.Vector3();
+function bloomFlower(dt) {
+  if (!bloom.obj) return;
+  const viewer = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  viewer.getWorldPosition(bl_vp);
+  const d = Math.hypot(bl_vp.x - bloom.center.x, bl_vp.z - bloom.center.z);
+  if (d < 1.2) bloom.target = 1; else if (d > 1.7) bloom.target = 0;
+  const rate = bloom.target > bloom.open ? 0.45 : 0.22;   // opens over ~2.5 s, closes slowly
+  bloom.open += Math.sign(bloom.target - bloom.open) * Math.min(Math.abs(bloom.target - bloom.open), rate * dt);
+  const e = bloom.open * bloom.open * (3 - 2 * bloom.open);
+  const sc = 0.3 + 0.7 * e;
+  bloom.obj.scale.set(sc, sc, sc);
+  bloom.obj.rotation.x = (1 - e) * 0.8;   // a little twist as it unfurls
+}
 const cache = new Map();
-const ROOM_VERSION = 14;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 15;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
@@ -472,6 +494,7 @@ new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   }
   setupKoi(gltf.scene);
   setupChess(gltf.scene);
+  bloom.obj = gltf.scene.getObjectByName('Window_Sill_Bloom') || null; window.bloom = bloom;
   document.getElementById('loading').remove();
 }, undefined, (err) => {
   document.getElementById('loading').textContent = 'Could not open the room. Please reload.';
@@ -488,6 +511,7 @@ renderer.setAnimationLoop(() => {
   swimKoi(dt);
   driftFireflies(dt);
   chessBow(dt);
+  bloomFlower(dt);
   if (!renderer.xr.isPresenting) controls.update();
   renderer.render(scene, camera);
 });
