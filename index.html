@@ -8,6 +8,8 @@
   html, body { margin: 0; height: 100%; background: #2a1638; overflow: hidden; font-family: system-ui, sans-serif; }
   #loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
              color: #ffd6ec; font-size: 28px; letter-spacing: 0.5px; pointer-events: none; }
+  #music { position: fixed; right: 16px; top: 16px; padding: 10px 16px; border-radius: 22px; border: 1px solid #e9cdf588;
+           background: #3c2052cc; color: #ffe3f3; font-size: 15px; cursor: pointer; }
   #hint { position: fixed; left: 16px; bottom: 16px; color: #e9cdf5; font-size: 14px; opacity: 0.8; }
 </style>
 <script type="importmap">
@@ -19,6 +21,7 @@
 </head>
 <body>
 <div id="loading">Opening Leorah's magic room…</div>
+<button id="music">♪ Music: on</button>
 <div id="hint">On the computer: drag to look around. In the Quest: press "Enter VR".</div>
 <script type="module">
 import * as THREE from 'three';
@@ -39,6 +42,42 @@ renderer.xr.setReferenceSpaceType('local-floor');
 renderer.xr.setFoveation(1);
 document.body.appendChild(renderer.domElement);
 document.body.appendChild(VRButton.createButton(renderer));
+
+// ---------- Soothing music: "Leorah's Garden Lullaby" (an original music-box loop, 3 min)
+// Browsers only allow sound after a tap, so it starts on the first click or "Enter VR", fading in gently.
+const music = { ctx: null, gain: null, src: null, wanted: true, started: false, VOLUME: 0.4 };
+async function startMusic() {
+  if (music.started || !music.wanted) return;
+  music.started = true;
+  try {
+    music.ctx = music.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    await music.ctx.resume();
+    music.gain = music.ctx.createGain(); music.gain.gain.value = 0; music.gain.connect(music.ctx.destination);
+    const data = await fetch('leorah_lullaby.ogg?v=1').then(r => r.arrayBuffer());
+    const buf = await music.ctx.decodeAudioData(data);
+    music.src = music.ctx.createBufferSource(); music.src.buffer = buf;
+    music.src.loop = true; music.src.loopStart = 0; music.src.loopEnd = 182.857;   // seamless loop point
+    music.src.connect(music.gain); music.src.start();
+    fadeMusic(music.VOLUME, 6);   // slow, gentle fade-in
+  } catch (e) { console.warn('music', e); music.started = false; }
+}
+function fadeMusic(to, secs) {
+  if (!music.gain) return;
+  const g = music.gain.gain, t = music.ctx.currentTime;
+  g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.linearRampToValueAtTime(to, t + secs);
+}
+const musicBtn = document.getElementById('music');
+musicBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  music.wanted = !music.wanted;
+  musicBtn.textContent = music.wanted ? '♪ Music: on' : '♪ Music: off';
+  if (music.wanted) { if (music.started) fadeMusic(music.VOLUME, 3); else startMusic(); }
+  else fadeMusic(0, 2);
+});
+window.addEventListener('pointerdown', startMusic);
+document.getElementById('VRButton')?.addEventListener('click', startMusic);
+renderer.xr.addEventListener('sessionstart', startMusic);
+window.music = music;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x2a1638);
