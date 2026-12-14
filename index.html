@@ -377,12 +377,15 @@ window.koi = koi; window.leorah = leorah;
 
 // ---------- Glowing crumbs for the fish: drop one with the wand (or click the floor on the computer)
 const crumbs = [];
-const crumbGeo = new THREE.SphereGeometry(0.013, 10, 8);
+const crumbGeo = new THREE.SphereGeometry(0.02, 12, 8), haloGeo = new THREE.SphereGeometry(0.055, 12, 8);
 const rippleGeo = new THREE.RingGeometry(0.85, 1.0, 40);
 function dropCrumb(x, z) {
   if (x < TANK.minX + 0.15 || x > TANK.maxX - 0.15 || z < TANK.minZ + 0.15 || z > TANK.maxZ - 0.15 || onPearlIsland(x, z)) return false;
   if (crumbs.length >= 4) crumbs[0].nibble = 0;           // the oldest one is eaten first
   const mesh = new THREE.Mesh(crumbGeo, new THREE.MeshBasicMaterial({ color: 0xffd98a, toneMapped: false }));
+  const halo = new THREE.Mesh(haloGeo, new THREE.MeshBasicMaterial({ color: 0xffc8e0, transparent: true, opacity: 0.35, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false }));
+  mesh.add(halo);
   mesh.position.set(x, -0.03, z); scene.add(mesh);
   const ripple = new THREE.Mesh(rippleGeo, new THREE.MeshBasicMaterial({ color: 0xfff0fa, transparent: true, opacity: 0.6,
     depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide }));
@@ -396,6 +399,8 @@ function updateCrumbs(dt) {
     const c = crumbs[i]; c.age += dt;
     c.pos.y += (-0.17 - c.pos.y) * Math.min(1, dt * 0.35);          // sinks slowly
     const glow = 0.85 + 0.15 * Math.sin(c.age * 2.5); c.mesh.material.color.setRGB(1.0 * glow, 0.85 * glow, 0.55 * glow);
+    c.mesh.children[0].material.opacity = 0.25 + 0.12 * Math.sin(c.age * 2.5);
+    if (!c.gone && Math.random() < dt * 2.5) emitSparkle(c.pos, rand(-0.01, 0.01), rand(0.03, 0.06), rand(-0.01, 0.01), rand(1.0, 1.6), rand(0.012, 0.02));
     if (c.ripple) {                                                   // one soft ripple on the glass
       const u = c.age / 1.8; c.ripple.scale.setScalar(0.02 + u * 0.28); c.ripple.material.opacity = 0.6 * Math.max(0, 1 - u);
       if (u >= 1) { scene.remove(c.ripple); c.ripple.material.dispose(); c.ripple = null; }
