@@ -237,6 +237,7 @@ function simplify(mat) {
     m.emissiveIntensity = 1.6;
     m.toneMapped = false;   // keep glowing things bright and saturated
   }
+  if (mat.name.startsWith('MAT_Glow_')) { m.emissiveIntensity = 1.3; m.toneMapped = false; }   // ceiling stars, moon, paper lanterns
   // sea life under the glass: bright glowing creatures, softer glowing coral and seaweed
   if (mat.name.startsWith('MAT_Crystal_')) { m.emissiveIntensity = 0.8; m.toneMapped = false; }
   if (mat.name.startsWith('MAT_Jelly_')) { m.emissiveIntensity = 1.0; m.toneMapped = false; }
@@ -716,7 +717,7 @@ function bloomFlower(dt) {
   bloom.obj.rotation.x = (1 - e) * 0.8;   // a little twist as it unfurls
 }
 const cache = new Map();
-const ROOM_VERSION = 16;   // bump when the room is re-exported so the headset doesn't show an old cached copy
+const ROOM_VERSION = 17;   // bump when the room is re-exported so the headset doesn't show an old cached copy
 new GLTFLoader().load('leorah_room.glb?v=' + ROOM_VERSION, (gltf) => {
   gltf.scene.traverse((o) => {
     if (o.isMesh) {
